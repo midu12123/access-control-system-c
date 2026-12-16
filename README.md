@@ -1,48 +1,48 @@
-# Sistema de Controlo de Acessos (SCA): programação de sistemas em C
+# Access Control System (SCA): systems programming in C
 
-Projeto da unidade curricular **Programação de Sistemas Computacionais** da Licenciatura em Engenharia Eletrónica (LEE) do Instituto Superior Técnico, em 2025/2026. Projeto de grupo.
+Project for the **Computational Systems Programming** course of the BSc in Electronics Engineering at Instituto Superior Técnico (IST), 2025/2026. Group project.
 
-É um sistema distribuído por **vários processos Linux** que controla o acesso a portas com códigos de 4 dígitos. Junta comunicação entre processos (IPC), threads, sincronização, sinais e persistência em ficheiros mapeados em memória. São cerca de 2000 linhas de C.
+A system made of **several Linux processes** that controls access to doors with 4-digit codes. It combines inter-process communication (IPC), threads, synchronisation, signals and persistence in memory-mapped files. About 2,000 lines of C.
 
-## Arquitetura
+## Architecture
 
 ```mermaid
 flowchart LR
-    cmd["cmd<br/>(consola de gestão)"] -- "socket UNIX datagrama" --> ser
-    ser -- "resposta" --> cmd
-    ser["SCAser<br/>(servidor central)"] <-- "POSIX message queues" --> c1["SCActl porta 1"]
-    ser <-- "POSIX message queues" --> c2["SCActl porta 2"]
-    ser <-- "POSIX message queues" --> c3["SCActl porta 3"]
+    cmd["cmd<br/>(management console)"] -- "UNIX datagram socket" --> ser
+    ser -- "reply" --> cmd
+    ser["SCAser<br/>(central server)"] <-- "POSIX message queues" --> c1["SCActl door 1"]
+    ser <-- "POSIX message queues" --> c2["SCActl door 2"]
+    ser <-- "POSIX message queues" --> c3["SCActl door 3"]
     ser --- f[("USERS.DAT<br/>ACESSOS.LOG<br/>(mmap)")]
 ```
 
-| Processo | Papel |
+| Process | Role |
 |---|---|
-| **cmd** | Consola de administração: gere utilizadores e portas e consulta o histórico. Comunica com o servidor por **socket UNIX datagrama**, com tempo limite (`select`) para não bloquear se o servidor falhar. |
-| **SCAser** | Servidor central com **duas threads**: uma atende a consola e a outra atende os controladores. Guarda os utilizadores e o histórico em ficheiros binários **mapeados em memória (`mmap`)**. |
-| **SCActl** | Um processo por porta. Lê códigos do terminal, valida-os e informa o servidor dos acessos. Usa **duas threads**: uma para a leitura bloqueante do teclado e outra para as mensagens do servidor. Só pode haver uma instância por porta, o que é garantido com um ficheiro de *lock*. |
+| **cmd** | Administration console: manages users and doors and queries the access history. Talks to the server over a **UNIX datagram socket**, with a timeout (`select`) so it does not block if the server fails. |
+| **SCAser** | Central server with **two threads**: one serves the console and the other serves the controllers. Stores users and history in binary files **mapped into memory (`mmap`)**. |
+| **SCActl** | One process per door. Reads codes from the terminal, validates them and reports accesses to the server. Uses **two threads**: one for the blocking keyboard read and one for messages from the server. Only one instance per door is allowed, enforced with a lock file. |
 
-## Pontos técnicos
+## Technical highlights
 
-- **IPC:** sockets UNIX datagrama (`AF_UNIX`, `SOCK_DGRAM`) entre a consola e o servidor, e **POSIX message queues** entre o servidor e os controladores: uma fila global para o servidor e uma fila por controlador.
-- **Concorrência:** `pthread_mutex_t` protege a tabela de utilizadores, o histórico e o estado das portas. Quando é preciso esperar por respostas remotas usa-se `pthread_cond_timedwait`, sem espera ativa.
-- **Cache local:** cada controlador guarda os últimos `CMAX` códigos válidos e só pergunta ao servidor quando o código não está na cache.
-- **Modos de porta:** Normal (abre com um código válido e fecha sozinha ao fim de `TMAX` segundos), Aberto e Fechado (só abre com o código de emergência).
-- **Persistência:** o histórico é um **buffer circular** de `NREG` registos num ficheiro mapeado com `mmap`, e sobrevive a reinícios do servidor.
-- **Terminação ordenada:** pelos comandos `tser`/`tctl` ou por `SIGTERM` (com `sigaction`). Os processos removem os sockets e as filas e sincronizam a memória mapeada com o disco antes de sair.
+- **IPC:** UNIX datagram sockets (`AF_UNIX`, `SOCK_DGRAM`) between the console and the server, and **POSIX message queues** between the server and the controllers: one global queue for the server and one queue per controller.
+- **Concurrency:** `pthread_mutex_t` protects the user table, the history and the door states. Waiting for remote replies uses `pthread_cond_timedwait`, with no busy waiting.
+- **Local cache:** each controller keeps the last `CMAX` valid codes and only asks the server when a code is not in the cache.
+- **Door modes:** Normal (opens with a valid code and closes automatically after `TMAX` seconds), Open, and Closed (only opens with the emergency code).
+- **Persistence:** the history is a **circular buffer** of `NREG` records in a memory-mapped file, and survives server restarts.
+- **Orderly shutdown:** via the `tser`/`tctl` commands or `SIGTERM` (with `sigaction`). Processes remove their sockets and queues and sync the mapped memory to disk before exiting.
 
-## Compilar e correr (Linux)
+## Build and run (Linux)
 
 ```
 cd src
 make all
 
-./scaser          # terminal 1: servidor
-./scactl 1        # terminal 2: controlador da porta 1
-./cmd             # terminal 3: consola de gestão
+./scaser          # terminal 1: server
+./scactl 1        # terminal 2: controller for door 1
+./cmd             # terminal 3: management console
 ```
 
-Exemplo na consola:
+Example in the console:
 
 ```
 Cmd> nuti 1 Ana 1234
@@ -55,7 +55,7 @@ Cmd> lapu 1 1
 ACESSOS: [p=1 id=1234 t=16/12/2026 11:40:49] [p=1 id=1234 t=16/12/2026 11:40:51]
 ```
 
-No terminal do controlador, quando se escreve um código:
+In the controller's terminal, when a code is typed:
 
 ```
 SCActl porta 1 ativo (N/A/F = N)
@@ -65,19 +65,21 @@ ACESSO CONCEDIDO (porta 1, estado N)
 ACESSO NEGADO (porta 1, estado N)
 ```
 
-### Comandos da consola
+*(The programs' messages are in Portuguese.)*
 
-| Comando | Descrição |
+### Console commands
+
+| Command | Description |
 |---|---|
-| `nuti <n> <nome> [cod]` | Criar um utilizador |
-| `luti <n>` / `euti <n>` | Listar / eliminar um utilizador |
-| `mcu <n> <codigo>` | Mudar o código de um utilizador |
-| `apu` / `rpu <n> <portas>` | Dar / retirar acesso a portas |
-| `lapu <p> <n> [t1] [t2]` | Listar acessos, filtrados por porta, utilizador e intervalo de tempo |
-| `cep <p>` / `mep <p> <N\|A\|F>` | Consultar / mudar o estado de uma porta |
-| `acp <p>` | Apagar a cache de uma porta |
-| `tctl <p>` / `tser` | Terminar um controlador / o servidor |
+| `nuti <n> <name> [code]` | Create a user |
+| `luti <n>` / `euti <n>` | List / delete a user |
+| `mcu <n> <code>` | Change a user's code |
+| `apu` / `rpu <n> <doors>` | Grant / revoke access to doors |
+| `lapu <p> <n> [t1] [t2]` | List accesses, filtered by door, user and time interval |
+| `cep <p>` / `mep <p> <N\|A\|F>` | Query / change a door's mode |
+| `acp <p>` | Clear a door's cache |
+| `tctl <p>` / `tser` | Stop a controller / the server |
 
-## Créditos
+## Credits
 
-O interpretador de comandos base (`monitor.c` e a estrutura de `comando.c`), as constantes e as estruturas `uti_t` e `reg_t` foram fornecidos pelo docente da cadeira. O resto do sistema foi desenvolvido pelo grupo.
+The base command interpreter (`monitor.c` and the structure of `comando.c`), the constants and the `uti_t` and `reg_t` structures were provided by the course lecturer. The rest of the system was developed by the group.
