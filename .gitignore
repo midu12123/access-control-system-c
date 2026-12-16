@@ -1,0 +1,7 @@
+src/cmd
+src/scaser
+src/scactl
+src/*.o
+*.DAT
+*.LOG
+.DS_Store
